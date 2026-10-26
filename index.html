@@ -114,6 +114,8 @@ footer{max-width:1140px;margin:0 auto;padding:18px 22px;color:var(--muted);font-
 label.f{display:block;font-size:.74rem;font-weight:700;color:var(--sub)}
 label.f input,label.f select,label.f textarea{width:100%;font-family:inherit;font-size:.9rem;padding:7px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--paper);color:var(--ink);margin-top:2px}
 label.f textarea{min-height:64px;resize:vertical}
+#works-editor input,#works-editor textarea{width:100%;font-family:inherit;font-size:.86rem;padding:6px 8px;border:1px solid var(--line2);border-radius:8px;background:var(--paper);color:var(--ink)}
+@media(max-width:560px){.wk-row{grid-template-columns:1fr 1fr!important}}
 .modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:9px 22px;border-radius:999px;font-size:.85rem;opacity:0;pointer-events:none;transition:opacity .25s;z-index:99}
 .toast.show{opacity:1}
@@ -188,8 +190,8 @@ label.f textarea{min-height:64px;resize:vertical}
   </section>
   <section class="view" id="v-cands">
     <h2>候補者</h2>
-    <p class="viewdesc">候補者台帳。パスポート番号・面談評価は閲覧権限のあるメンバーのみ表示されます。マイナンバーは扱いません。</p>
-    <div class="bar"><input type="search" id="q-cands" placeholder="氏名・資格で検索" oninput="renderCands()"><button class="btn" onclick="openCandForm()">＋ 候補者を登録</button></div>
+    <p class="viewdesc">候補者台帳。CV（履歴書）はファイルのまま「CVから登録」で取り込めます。パスポート番号・面談評価は閲覧権限のあるメンバーのみ表示されます。マイナンバーは扱いません。</p>
+    <div class="bar"><input type="search" id="q-cands" placeholder="氏名・資格・職歴（会社名/職種）で検索" oninput="renderCands()"><button class="btn ghost" onclick="openCvImport()">📄 CVから登録</button><button class="btn" onclick="openCandForm()">＋ 候補者を登録</button></div>
     <div class="tbox" id="t-cands"></div>
     <div id="cand-detail"></div>
   </section>
@@ -219,7 +221,8 @@ var BLOCKED_DOMAINS=['gmail.com','googlemail.com','yahoo.co.jp','yahoo.com','hot
 
 var CLIENT_FIELDS=['id','company','kana','contact','contactTitle','tel','email','address','needs','status','memo','createdAt','updatedAt'];
 var JOB_FIELDS=['id','clientId','title','type','visa','headcount','location','salary','conditions','status','feeNote','memo','createdAt','updatedAt'];
-var CAND_FIELDS=['id','name','kana','nameEn','partner','birth','nationality','phone','email','jobPref','locationPref','skills','jlpt','exam','visaStage','status','consent','memo','createdAt','updatedAt','photoId'];
+var CAND_FIELDS=['id','name','kana','nameEn','partner','birth','nationality','phone','email','jobPref','locationPref','skills','jlpt','exam','visaStage','status','consent','memo','createdAt','updatedAt','photoId','cvId'];
+var WORK_FIELDS=['id','candidateId','company','start','end','title','description','updatedAt'];
 var APP_FIELDS=['id','candidateId','jobId','stage','proposedAt','interviewAt','calEventId','meetLink','interviewSummary','offerAt','joinedAt','feeStatus','history','memo','updatedAt'];
 var DOC_FIELDS=['id','target','name','url','expiry','memo','updatedAt'];
 var SENS_FIELDS=['candidateId','passport','evaluation','note','updatedAt'];
@@ -227,11 +230,13 @@ var SENS_FIELDS=['candidateId','passport','evaluation','note','updatedAt'];
 var SHEET_DEFS=[
   {title:'取引先',fields:CLIENT_FIELDS,headers:['ID','会社名','カナ','担当者','役職','TEL','メール','住所','ニーズ','状況','メモ','登録日','更新日']},
   {title:'案件',fields:JOB_FIELDS,headers:['ID','取引先ID','案件名','区分','在留資格','人数','勤務地','給与','条件','状況','手数料メモ','メモ','登録日','更新日']},
-  {title:'候補者',fields:CAND_FIELDS,headers:['ID','氏名','カナ','氏名(原文)','パートナー','生年月','国籍','電話','メール','希望職種','希望勤務地','スキル・職歴','日本語','技能試験','在留資格進行','状況','応募同意','メモ','登録日','更新日','写真ID']},
+  {title:'候補者',fields:CAND_FIELDS,headers:['ID','氏名','カナ','氏名(原文)','パートナー','生年月','国籍','電話','メール','希望職種','希望勤務地','スキル・職歴','日本語','技能試験','在留資格進行','状況','応募同意','メモ','登録日','更新日','写真ID','履歴書ID']},
   {title:'選考',fields:APP_FIELDS,headers:['ID','候補者ID','案件ID','段階','提案日','面接日時','カレンダーID','Meetリンク','面接要約','内定日','入社日','手数料','履歴','メモ','更新日']},
   {title:'書類',fields:DOC_FIELDS,headers:['ID','対象','書類名','URL','期限','メモ','更新日']},
-  {title:'機微',fields:SENS_FIELDS,headers:['候補者ID','パスポート番号','面談評価','機微メモ','更新日']}
+  {title:'機微',fields:SENS_FIELDS,headers:['候補者ID','パスポート番号','面談評価','機微メモ','更新日']},
+  {title:'職歴',fields:WORK_FIELDS,headers:['ID','候補者ID','会社名','開始','終了','役職','職務内容','更新日']}
 ];
+var CV_ACCEPT='.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.odt,.rtf,.txt';
 var STAGES=['提案','書類選考','面接','内定','入社・成約'];
 var CLIENT_STATUSES=['リード','商談中','提案準備','成約','保留','休眠'];
 var JOB_STATUSES=['募集中','提案中','充足','保留','終了'];
@@ -242,7 +247,8 @@ var CAND_STATUSES=['登録','提案中','選考中','内定','入社','見送り
 var tokenClient=null,accessToken=null;
 var currentUser={email:'',name:'',domain:'',photo:''};
 var orgConfig=null;
-var clients=[],jobs=[],cands=[],apps=[],docs=[],sens=[];
+var clients=[],jobs=[],cands=[],apps=[],docs=[],sens=[],works=[];
+var _sheetIds={},_pendingCv=null;
 var setupDriveId='',setupDriveName='',setupFolderId='',setupFolderName='',setupFolderPath=[];
 var currentAppId='',currentCandId='';
 
@@ -274,6 +280,10 @@ function openSettings(){
     '<h3 style="font-size:.9rem;margin-top:16px">🔒 機微情報を見られる人 <span class="hint" style="font-weight:400">パスポート番号・面談評価が表示されます</span></h3>'+
     '<div id="role-sensitiveViewers"></div>'+
     '<div style="display:flex;gap:8px;margin-top:6px"><input id="add-sensitiveViewers" type="email" placeholder="メールアドレス" style="flex:1;font-family:inherit;font-size:.88rem;padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--paper);color:var(--ink)"><button class="btn small" onclick="addRole(\'sensitiveViewers\')">追加</button></div>'+
+    '<h3 style="font-size:.9rem;margin-top:16px">🤖 Gemini APIキー <span class="hint" style="font-weight:400">CV（履歴書）の自動読み取りに使います</span></h3>'+
+    '<p class="hint" id="gemini-key-status">'+(orgConfig.geminiApiKey?'登録済み（末尾 …'+escapeHtml(String(orgConfig.geminiApiKey).slice(-4))+'）':'未登録 ─ CV取り込みを使うには登録が必要です')+'</p>'+
+    '<div style="display:flex;gap:8px;margin-top:6px"><input id="gemini-key-input" type="password" placeholder="AIza… で始まるキー" autocomplete="off" style="flex:1;font-family:inherit;font-size:.88rem;padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--paper);color:var(--ink)"><button class="btn small" onclick="saveGeminiKey()">保存</button></div>'+
+    '<p class="hint">Google AI Studio で発行したキー。設定ファイルは共有ドライブ内に保存されます（組織メンバー以外は見られません）。</p>'+
     '<div class="actions"><button class="btn" onclick="closeModal()">閉じる</button></div>');
   renderRoleList('admins');renderRoleList('sensitiveViewers');
 }
@@ -303,6 +313,14 @@ async function removeRole(key,email){
   if(key==='admins'&&email===orgConfig.admin){showToast('オーナーは外せません');return;}
   orgConfig[key]=(orgConfig[key]||[]).filter(function(x){return x!==email;});
   renderRoleList(key);await saveConfig();showToast(email+' を外しました');
+}
+
+async function saveGeminiKey(){
+  var v=(document.getElementById('gemini-key-input').value||'').trim();
+  if(!v){showToast('キーを入力してください');return;}
+  orgConfig.geminiApiKey=v;await saveConfig();
+  var st=document.getElementById('gemini-key-status');if(st)st.textContent='登録済み（末尾 …'+v.slice(-4)+'）';
+  document.getElementById('gemini-key-input').value='';showToast('Gemini APIキーを保存しました');
 }
 
 var _tokenRefreshResolver=null,_pendingTokenRefresh=null;
@@ -507,6 +525,7 @@ function toRow(obj,fields){return fields.map(function(f){return obj[f]===undefin
 function colLetter(n){var s='';while(n>0){var m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26);}return s;}
 async function loadAllData(){
   var id=getSheetId();if(!id)return;
+  await ensureSchema();
   var ranges=SHEET_DEFS.map(function(s){return 'ranges='+encodeURIComponent(s.title+'!A2:'+colLetter(s.fields.length)+'5000');}).join('&');
   var data=await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+id+'/values:batchGet?'+ranges);
   var vr=data.valueRanges||[];
@@ -516,6 +535,7 @@ async function loadAllData(){
   apps=parseRows(vr[3]&&vr[3].values,APP_FIELDS);
   docs=parseRows(vr[4]&&vr[4].values,DOC_FIELDS);
   sens=parseRows(vr[5]&&vr[5].values,SENS_FIELDS);
+  works=parseRows(vr[6]&&vr[6].values,WORK_FIELDS);
 }
 async function appendRow(sheet,obj,fields){
   await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+getSheetId()+'/values/'+encodeURIComponent(sheet+'!A:ZZ')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:[toRow(obj,fields)]})});
@@ -535,20 +555,30 @@ async function saveEntity(sheet,arr,obj,fields){
 function showMainView(){
   showView('main');
   var sb=document.getElementById('btn-settings');if(sb)sb.style.display=isAdmin()?'':'none';
-  ensurePhotoHeader();
   switchTab(currentTab||'match');
 }
-// 旧バージョンで作成したシートに「写真ID」列ヘッダーを補う（初回のみ）
-var _photoHeaderEnsured=false;
-async function ensurePhotoHeader(){
-  if(_photoHeaderEnsured)return;_photoHeaderEnsured=true;
+// 旧バージョンで作成したスプレッドシートに、足りないシート（職歴）と列ヘッダー（写真ID・履歴書ID）を補う（初回のみ）
+var _schemaEnsured=false;
+async function ensureSchema(){
+  if(_schemaEnsured)return;_schemaEnsured=true;
+  var ssId=getSheetId();
   try{
-    var col=colLetter(CAND_FIELDS.length);
-    var d=await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+getSheetId()+'/values/'+encodeURIComponent('候補者!'+col+'1'));
-    if(!d.values||!d.values[0]||!d.values[0][0]){
-      await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+getSheetId()+'/values/'+encodeURIComponent('候補者!'+col+'1')+'?valueInputOption=RAW',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:[['写真ID']]})});
+    var meta=await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+ssId+'?fields=sheets.properties');
+    var have={};(meta.sheets||[]).forEach(function(sh){have[sh.properties.title]=sh.properties.sheetId;});
+    var missing=SHEET_DEFS.filter(function(d){return have[d.title]===undefined;});
+    if(missing.length){
+      var r=await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+ssId+':batchUpdate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:missing.map(function(d){return {addSheet:{properties:{title:d.title,gridProperties:{frozenRowCount:1}}}};})})});
+      (r.replies||[]).forEach(function(rep){if(rep.addSheet)have[rep.addSheet.properties.title]=rep.addSheet.properties.sheetId;});
+      await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+ssId+'/values:batchUpdate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'RAW',data:missing.map(function(d){return {range:d.title+'!A1',values:[d.headers]};})})});
     }
-  }catch(e){console.error('ensurePhotoHeader',e);}
+    _sheetIds=have;
+    var cd=SHEET_DEFS[2];
+    var d=await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+ssId+'/values/'+encodeURIComponent(cd.title+'!1:1'));
+    var cur=(d.values&&d.values[0])||[];
+    if(cur.length<cd.headers.length){
+      await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+ssId+'/values/'+encodeURIComponent(cd.title+'!A1')+'?valueInputOption=RAW',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:[cd.headers]})});
+    }
+  }catch(e){console.error('ensureSchema',e);}
 }
 
 // ==================== 写真（Drive保存） ====================
@@ -579,6 +609,143 @@ async function photoObjectUrl(fileId){
 }
 function loadPhotoInto(imgElId,fileId){
   photoObjectUrl(fileId).then(function(u){var el=document.getElementById(imgElId);if(el){el.src=u;el.style.display='';}}).catch(function(){});
+}
+
+// ==================== CV（履歴書）取り込み ====================
+var GEMINI_MODELS=['gemini-2.5-flash','gemini-2.0-flash'];
+async function callGemini(parts,maxTokens){
+  var key=orgConfig&&orgConfig.geminiApiKey;
+  if(!key)throw new Error('NOKEY');
+  var body={contents:[{parts:parts}],generationConfig:{temperature:0.1,maxOutputTokens:maxTokens||4096,responseMimeType:'application/json'}};
+  var lastErr='';
+  for(var m=0;m<GEMINI_MODELS.length;m++){
+    for(var retry=0;retry<2;retry++){
+      var res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+GEMINI_MODELS[m]+':generateContent?key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+      if(res.status===503||res.status===429){lastErr='Gemini '+res.status;await new Promise(function(r){setTimeout(r,3000)});continue;}
+      if(!res.ok){var em='';try{var ej=await res.json();em=(ej.error&&ej.error.message)||'';}catch(x){}throw new Error('Gemini API '+res.status+' '+em);}
+      var data=await res.json();
+      var text=((((data.candidates||[])[0]||{}).content||{}).parts||[]).map(function(p){return p.text||'';}).join('');
+      var mt=text.match(/[\[{][\s\S]*[\]}]/);if(!mt)throw new Error('Gemini応答を解釈できません');
+      return JSON.parse(mt[0]);
+    }
+  }
+  throw new Error(lastErr||'Gemini API error');
+}
+function fileToBase64(file){return new Promise(function(res,rej){var r=new FileReader();r.onload=function(){res(String(r.result).split(',')[1]);};r.onerror=rej;r.readAsDataURL(file);});}
+async function getCvFolderId(){
+  if(orgConfig.cvFolderId)return orgConfig.cvFolderId;
+  var meta={name:'Choreia人財_履歴書',mimeType:'application/vnd.google-apps.folder',parents:[orgConfig.folderId]};
+  var f=await apiFetch('https://www.googleapis.com/drive/v3/files?supportsAllDrives=true',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(meta)});
+  orgConfig.cvFolderId=f.id;await saveConfig();
+  return f.id;
+}
+async function uploadCv(file,candId){
+  var folderId=await getCvFolderId();
+  var meta=JSON.stringify({name:candId+'_'+file.name,parents:[folderId]});
+  var fd=new FormData();fd.append('metadata',new Blob([meta],{type:'application/json'}));fd.append('file',file);
+  var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',{method:'POST',body:fd});
+  if(!r.ok)throw new Error('cv upload failed');
+  return (await r.json()).id;
+}
+// Word等はDriveでGoogleドキュメントに変換→テキスト抽出→変換ファイルは削除
+async function docToText(file){
+  var folderId=await getCvFolderId();
+  var meta=JSON.stringify({name:'_tmp_'+file.name,mimeType:'application/vnd.google-apps.document',parents:[folderId]});
+  var fd=new FormData();fd.append('metadata',new Blob([meta],{type:'application/json'}));fd.append('file',file);
+  var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',{method:'POST',body:fd});
+  if(!r.ok)throw new Error('convert failed');
+  var id=(await r.json()).id;
+  try{
+    var t=await authFetch('https://www.googleapis.com/drive/v3/files/'+id+'/export?mimeType=text/plain');
+    if(!t.ok)throw new Error('export failed');
+    return await t.text();
+  }finally{authFetch('https://www.googleapis.com/drive/v3/files/'+id+'?supportsAllDrives=true',{method:'DELETE'}).catch(function(){});}
+}
+async function cvToParts(file){
+  var mt=file.type||'';
+  if(/^image\//.test(mt)||mt==='application/pdf'||/\.pdf$/i.test(file.name)){
+    return [{inline_data:{mime_type:mt||'application/pdf',data:await fileToBase64(file)}}];
+  }
+  if(mt==='text/plain'||/\.txt$/i.test(file.name))return [{text:'--- 履歴書本文 ---\n'+(await file.text())}];
+  return [{text:'--- 履歴書本文 ---\n'+(await docToText(file))}];
+}
+var CV_PROMPT='あなたは人材紹介会社の登録担当です。添付の履歴書（CV）から候補者情報を抜き出し、次のキーを持つJSONオブジェクトだけを返してください。\n'+
+'name: 氏名の日本語表記（外国人名はカタカナ。日本人は漢字）\nkana: カナ\nnameEn: 氏名の原文（パスポート表記・ローマ字。原文をそのまま）\nbirth: 生年月 YYYY-MM\nnationality: 国籍\nphone: 電話\nemail: メール\n'+
+'jobPref: 希望職種・志望（記載があれば）\nlocationPref: 希望勤務地（記載があれば）\njlpt: 日本語能力（JLPT N3 など。記載がなければ空）\nexam: 技能試験・資格・免許（例: 特定技能評価試験 農業、Python資格）\n'+
+'skills: スキル・資格・学歴の要約（日本語で3〜4行。固有名詞は原文のまま。職歴の詳細はここに書かない）\n'+
+'works: 職歴の配列。新しい順。各要素は {company: 会社名（原文）, start: YYYY-MM, end: YYYY-MM または "現在", title: 役職・職種, description: 職務内容を日本語1〜2文}\n'+
+'ルール: 不明な項目は空文字。推測で埋めない。原文の言語は保持し、固有名詞を翻訳しない。パスポート番号・ID番号・マイナンバー・口座番号などの番号は絶対に含めない。';
+function openCvImport(candId){
+  if(!(orgConfig&&orgConfig.geminiApiKey)){showToast(isAdmin()?'⚙設定でGemini APIキーを登録してください':'管理者にGemini APIキーの登録を依頼してください');return;}
+  var c=candId?byId(cands,candId):null;
+  openModal('<h3>📄 CV（履歴書）から'+(c?escapeHtml(c.name)+' を更新':'候補者を登録')+'</h3>'+
+    '<p class="hint">PDF・画像（スマホ撮影可）・Word をそのまま選んでください。AIが項目を読み取り、<b>保存前に確認画面</b>が出ます。読み取れなかった項目は空のまま出るので、確認して直してから保存してください。</p>'+
+    '<div class="fgrid"><label class="f full" style="grid-column:1/-1">CVファイル<input id="f-cvfile" type="file" accept="'+CV_ACCEPT+'"></label></div>'+
+    (c?'<p class="hint">既存の候補者は、空いている項目だけ埋まります。職歴は追加されます。</p>':'')+
+    '<div class="actions"><button class="btn ghost" onclick="closeModal()">キャンセル</button><button class="btn" id="btn-cv-run" onclick="runCvImport(\''+(candId||'')+'\')">読み取る</button></div>');
+}
+async function runCvImport(candId){
+  var inp=document.getElementById('f-cvfile');var file=inp&&inp.files&&inp.files[0];
+  if(!file){showToast('ファイルを選んでください');return;}
+  if(file.size>18*1024*1024){showToast('ファイルが大きすぎます（18MBまで）');return;}
+  var btn=document.getElementById('btn-cv-run');btn.disabled=true;btn.textContent='読み取り中…（10〜30秒）';
+  try{
+    var parts=await cvToParts(file);parts.unshift({text:CV_PROMPT});
+    var j=await callGemini(parts,4096);
+    if(Array.isArray(j))j=j[0]||{};
+    var ex={};['name','kana','nameEn','birth','nationality','phone','email','jobPref','locationPref','jlpt','exam','skills'].forEach(function(k){ex[k]=j[k]==null?'':String(j[k]).trim();});
+    var wk=(Array.isArray(j.works)?j.works:[]).map(function(w){return {company:String(w.company||'').trim(),start:String(w.start||'').trim(),end:String(w.end||'').trim(),title:String(w.title||'').trim(),description:String(w.description||'').trim()};}).filter(function(w){return w.company||w.title;});
+    var base=candId?Object.assign({},byId(cands,candId)):{};
+    if(candId){Object.keys(ex).forEach(function(k){if(!base[k])base[k]=ex[k];});}
+    else base=ex;
+    _pendingCv=file;
+    openCandForm(candId||'',{cand:base,works:wk,fromCv:true});
+    showToast('読み取りました。内容を確認して保存してください');
+  }catch(e){
+    console.error(e);
+    showToast(e.message==='NOKEY'?'Gemini APIキーが未登録です':'読み取りに失敗しました: '+e.message);
+    btn.disabled=false;btn.textContent='読み取る';
+  }
+}
+// 職歴の編集行
+function workRowHtml(w){
+  w=w||{};
+  return '<div class="wk-row" data-id="'+escapeAttr(w.id||'')+'" style="display:grid;grid-template-columns:1.4fr .7fr .7fr 1fr auto;gap:6px;align-items:start;padding:6px 0;border-bottom:1px dashed var(--line)">'+
+    '<input class="wk-company" placeholder="会社名" value="'+escapeAttr(w.company)+'">'+
+    '<input class="wk-start" placeholder="開始 YYYY-MM" value="'+escapeAttr(w.start)+'">'+
+    '<input class="wk-end" placeholder="終了／現在" value="'+escapeAttr(w.end)+'">'+
+    '<input class="wk-title" placeholder="役職・職種" value="'+escapeAttr(w.title)+'">'+
+    '<button type="button" class="btn ghost small" onclick="this.closest(\'.wk-row\').remove()" title="この職歴を外す">✕</button>'+
+    '<textarea class="wk-desc" placeholder="職務内容（1〜2文）" style="grid-column:1/-1;min-height:40px">'+escapeHtml(w.description)+'</textarea></div>';
+}
+function addWorkRow(w){var ed=document.getElementById('works-editor');if(!ed)return;ed.insertAdjacentHTML('beforeend',workRowHtml(w));}
+function collectWorkRows(){
+  var out=[];document.querySelectorAll('#works-editor .wk-row').forEach(function(r){
+    var g=function(c){var el=r.querySelector('.'+c);return el?el.value.trim():'';};
+    var w={id:r.getAttribute('data-id')||'',company:g('wk-company'),start:g('wk-start'),end:g('wk-end'),title:g('wk-title'),description:g('wk-desc')};
+    if(w.company||w.title||w.description)out.push(w);
+  });return out;
+}
+function worksFor(candId){return works.filter(function(w){return w.candidateId===candId;}).sort(function(a,b){return (b.start||'').localeCompare(a.start||'');});}
+async function deleteWorkRows(ids){
+  if(!ids.length)return;
+  var sid=_sheetIds['職歴'];if(sid===undefined)throw new Error('職歴シートIDが不明です');
+  var idxs=ids.map(function(id){return idxOf(works,id);}).filter(function(i){return i>=0;}).sort(function(a,b){return b-a;});
+  var reqs=idxs.map(function(i){return {deleteDimension:{range:{sheetId:sid,dimension:'ROWS',startIndex:i+1,endIndex:i+2}}};});
+  await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+getSheetId()+':batchUpdate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests:reqs})});
+  idxs.forEach(function(i){works.splice(i,1);});
+}
+async function saveWorks(candId,rows){
+  var existing=worksFor(candId).map(function(w){return w.id;});
+  var keep={};
+  for(var i=0;i<rows.length;i++){
+    var r=rows[i];var w=(r.id&&byId(works,r.id))?Object.assign({},byId(works,r.id)):{id:nextId('WK',works),candidateId:candId};
+    w.company=r.company;w.start=r.start;w.end=r.end;w.title=r.title;w.description=r.description;w.candidateId=candId;
+    keep[w.id]=1;
+    await saveEntity('職歴',works,w,WORK_FIELDS);
+  }
+  var gone=existing.filter(function(id){return !keep[id];});
+  if(gone.length)await deleteWorkRows(gone);
 }
 
 // ==================== Modal helpers ====================
@@ -673,12 +840,17 @@ async function saveJob(id){
 function visaPill(s){var m={'未着手':'p-mut','COE準備中':'p-warn','COE申請中':'p-warn','COE取得':'p-ok','査証申請中':'p-info','入国済':'p-ok'};return '<span class="pill '+(m[s]||'p-mut')+'">'+escapeHtml(s||'未着手')+'</span>';}
 function renderCands(){
   var q=(fv('q-cands')||'').toLowerCase();
-  var rows=cands.filter(function(c){return !q||((c.name||'')+(c.kana||'')+(c.nameEn||'')+(c.skills||'')+(c.exam||'')).toLowerCase().indexOf(q)!==-1;});
-  var h='<table><thead><tr><th>ID</th><th>氏名</th><th>資格・試験</th><th>日本語</th><th>在留資格</th><th>状況</th></tr></thead><tbody>';
-  rows.forEach(function(c){
-    h+='<tr onclick="showCandDetail(\''+c.id+'\')"><td class="mono">'+escapeHtml(c.id)+'</td><td>'+escapeHtml(c.name)+'<span class="sub">'+escapeHtml(c.kana||'')+(c.partner?'／'+escapeHtml(c.partner):'')+'</span></td><td>'+escapeHtml(c.exam||'')+'</td><td>'+escapeHtml(c.jlpt||'')+'</td><td>'+visaPill(c.visaStage)+'</td><td><span class="pill p-info">'+escapeHtml(c.status||'登録')+'</span></td></tr>';
+  var rows=cands.filter(function(c){
+    if(!q)return true;
+    var wt=worksFor(c.id).map(function(w){return w.company+' '+w.title+' '+w.description;}).join(' ');
+    return ((c.name||'')+(c.kana||'')+(c.nameEn||'')+(c.skills||'')+(c.exam||'')+(c.jobPref||'')+' '+wt).toLowerCase().indexOf(q)!==-1;
   });
-  if(!rows.length)h+='<tr><td colspan="6" style="color:var(--muted)">まだ候補者がいません。</td></tr>';
+  var h='<table><thead><tr><th>ID</th><th>氏名</th><th>直近の職歴</th><th>資格・試験</th><th>日本語</th><th>在留資格</th><th>状況</th></tr></thead><tbody>';
+  rows.forEach(function(c){
+    var w=worksFor(c.id)[0];
+    h+='<tr onclick="showCandDetail(\''+c.id+'\')"><td class="mono">'+escapeHtml(c.id)+'</td><td>'+escapeHtml(c.name)+'<span class="sub">'+escapeHtml(c.kana||'')+(c.partner?'／'+escapeHtml(c.partner):'')+'</span></td><td>'+(w?escapeHtml(w.company)+'<span class="sub">'+escapeHtml(w.title||'')+(w.start?' '+escapeHtml(w.start)+'〜'+escapeHtml(w.end||''):'')+'</span>':'<span style="color:var(--muted)">─</span>')+'</td><td>'+escapeHtml(c.exam||'')+'</td><td>'+escapeHtml(c.jlpt||'')+'</td><td>'+visaPill(c.visaStage)+'</td><td><span class="pill p-info">'+escapeHtml(c.status||'登録')+'</span></td></tr>';
+  });
+  if(!rows.length)h+='<tr><td colspan="7" style="color:var(--muted)">まだ候補者がいません。</td></tr>';
   document.getElementById('t-cands').innerHTML=h+'</tbody></table>';
 }
 function sensFor(candId){for(var i=0;i<sens.length;i++)if(sens[i].candidateId===candId)return sens[i];return null;}
@@ -695,20 +867,33 @@ function showCandDetail(id){
     '<div class="kv"><b>国籍／生年月</b>'+escapeHtml(c.nationality||'─')+'／'+escapeHtml(c.birth||'─')+'</div>'+
     '<div class="kv"><b>パートナー</b>'+escapeHtml(c.partner||'─')+'</div>'+
     '<div class="kv"><b>希望職種・勤務地</b>'+escapeHtml(c.jobPref||'─')+'・'+escapeHtml(c.locationPref||'─')+'</div>'+
-    '<div class="kv"><b>スキル・職歴</b>'+escapeHtml(c.skills||'─')+'</div>'+
+    '<div class="kv"><b>スキル・資格</b>'+escapeHtml(c.skills||'─')+'</div>'+
+    '<div class="kv"><b>履歴書</b>'+(c.cvId?'<a href="https://drive.google.com/file/d/'+escapeAttr(c.cvId)+'/view" target="_blank" rel="noopener">Driveで開く</a>':'未登録')+'</div>'+
     '<div class="kv"><b>日本語／技能試験</b>'+escapeHtml(c.jlpt||'─')+'／'+escapeHtml(c.exam||'─')+'</div>'+
     '<div class="kv"><b>応募同意</b>'+escapeHtml(c.consent||'未')+'</div>'+
     '<div class="kv"><b>パスポート番号</b>'+(canSee?escapeHtml((s&&s.passport)||'未登録'):lock)+'</div>'+
     '<div class="kv"><b>面談評価</b>'+(canSee?escapeHtml((s&&s.evaluation)||'未登録'):lock)+'</div>'+
     '</div>'+
+    '<h4 style="margin:12px 0 4px;font-size:.9rem">職歴</h4>'+workListHtml(id)+
     '<p class="hint" style="margin-top:10px">🔒は機微情報（設定の sensitiveViewers で制御）。マイナンバーはこのシステムでは扱いません。</p>'+
-    '<div class="actions" style="display:flex;gap:10px;margin-top:10px"><button class="btn ghost small" onclick="openCandForm(\''+id+'\')">編集</button>'+(canSee?'<button class="btn ghost small" onclick="openSensForm(\''+id+'\')">機微情報を編集</button>':'')+'</div></div>';
+    '<div class="actions" style="display:flex;gap:10px;margin-top:10px"><button class="btn ghost small" onclick="openCandForm(\''+id+'\')">編集</button><button class="btn ghost small" onclick="openCvImport(\''+id+'\')">📄 CVで更新</button>'+(canSee?'<button class="btn ghost small" onclick="openSensForm(\''+id+'\')">機微情報を編集</button>':'')+'</div></div>';
   document.getElementById('cand-detail').innerHTML=h;
   if(c.photoId)loadPhotoInto('cand-photo',c.photoId);
 }
-function openCandForm(id){
-  var c=id?byId(cands,id):{};
-  openModal('<h3>'+(id?escapeHtml(c.name)+' を編集':'候補者を登録')+'</h3><div class="fgrid">'+
+function workListHtml(candId){
+  var ws=worksFor(candId);if(!ws.length)return '<p class="hint">職歴は未登録です（編集またはCV取り込みで追加）</p>';
+  var h='<table style="min-width:0"><thead><tr><th>期間</th><th>会社名</th><th>役職・職種</th><th>内容</th></tr></thead><tbody>';
+  ws.forEach(function(w){h+='<tr><td class="mono" style="white-space:nowrap">'+escapeHtml(w.start||'?')+'〜'+escapeHtml(w.end||'')+'</td><td>'+escapeHtml(w.company)+'</td><td>'+escapeHtml(w.title||'')+'</td><td>'+escapeHtml(w.description||'')+'</td></tr>';});
+  return h+'</tbody></table>';
+}
+function openCandForm(id,pre){
+  pre=pre||null;
+  if(!pre)_pendingCv=null;
+  var c=pre?pre.cand:(id?byId(cands,id):{});
+  var wk=pre?(id?worksFor(id).concat(pre.works):pre.works):(id?worksFor(id):[]);
+  openModal('<h3>'+(id?escapeHtml(c.name)+' を編集':'候補者を登録')+'</h3>'+
+    (pre&&pre.fromCv?'<p class="hint" style="background:var(--warn-soft);padding:6px 10px;border-radius:8px">CVから読み取った内容です。<b>誤りがないか確認して</b>から保存してください。空欄は読み取れなかった項目です。</p>':'')+
+    '<div class="fgrid">'+
     inp('f-name','氏名（日本語表記）',c.name)+inp('f-kana','カナ',c.kana)+
     inp('f-nameEn','氏名（原文・パスポート表記）',c.nameEn)+inp('f-partner','パートナー（Jaceex等）',c.partner)+
     inp('f-birth','生年月（YYYY-MM）',c.birth)+inp('f-nat','国籍',c.nationality)+
@@ -718,8 +903,12 @@ function openCandForm(id){
     sel('f-visaStage','在留資格の進行',c.visaStage||'未着手',VISA_STAGES)+sel('f-cstatus','状況',c.status||'登録',CAND_STATUSES)+
     sel('f-consent','応募同意',c.consent||'未',['未','取得済'])+
     '<label class="f">顔写真'+(c.photoId?'（登録済み・選ぶと差し替え）':'')+'<input id="f-photo" type="file" accept="image/*"></label>'+
-    ta('f-skills','スキル・職歴',c.skills)+ta('f-memo','メモ（機微情報は書かない）',c.memo)+
+    '<label class="f">履歴書（CV）'+(_pendingCv?'（読み取ったファイルを保存します: '+escapeHtml(_pendingCv.name)+'）':(c.cvId?'（登録済み・選ぶと差し替え）':''))+(_pendingCv?'':'<input id="f-cv" type="file" accept="'+CV_ACCEPT+'">')+'</label>'+
+    ta('f-skills','スキル・資格（要約）',c.skills)+
+    '<div style="grid-column:1/-1"><div style="display:flex;align-items:center;gap:10px"><b style="font-size:.78rem;color:var(--sub)">職歴（会社ごと・新しい順）</b><button type="button" class="btn ghost small" onclick="addWorkRow()">＋ 行を追加</button></div><div id="works-editor"></div></div>'+
+    ta('f-memo','メモ（機微情報は書かない）',c.memo)+
     '</div><div class="actions"><button class="btn ghost" onclick="closeModal()">キャンセル</button><button class="btn" id="btn-save-cand" onclick="saveCand(\''+(id||'')+'\')">保存</button></div>');
+  wk.forEach(function(w){addWorkRow(w);});
 }
 async function saveCand(id){
   if(!fv('f-name')){showToast('氏名は必須です');return;}
@@ -730,14 +919,25 @@ async function saveCand(id){
   c.visaStage=fv('f-visaStage');c.status=fv('f-cstatus');c.consent=fv('f-consent');
   c.skills=fv('f-skills');c.memo=fv('f-memo');
   var photoInput=document.getElementById('f-photo');
+  var cvInput=document.getElementById('f-cv');var cvFile=_pendingCv||(cvInput&&cvInput.files&&cvInput.files[0])||null;
+  var rows=collectWorkRows();
+  var btn=document.getElementById('btn-save-cand');
   try{
     if(photoInput&&photoInput.files&&photoInput.files[0]){
-      var btn=document.getElementById('btn-save-cand');if(btn){btn.disabled=true;btn.textContent='写真をアップロード中…';}
+      if(btn){btn.disabled=true;btn.textContent='写真をアップロード中…';}
       c.photoId=await uploadPhoto(photoInput.files[0],c.id);
       delete _photoUrlCache[c.photoId];
     }
-    await saveEntity('候補者',cands,c,CAND_FIELDS);closeModal();renderCands();if(id)showCandDetail(id);showToast('保存しました');
-  }catch(e){showToast('保存に失敗しました');console.error(e);var b2=document.getElementById('btn-save-cand');if(b2){b2.disabled=false;b2.textContent='保存';}}
+    if(cvFile){
+      if(btn){btn.disabled=true;btn.textContent='履歴書を保存中…';}
+      c.cvId=await uploadCv(cvFile,c.id);
+    }
+    if(btn){btn.disabled=true;btn.textContent='保存中…';}
+    await saveEntity('候補者',cands,c,CAND_FIELDS);
+    await saveWorks(c.id,rows);
+    _pendingCv=null;
+    closeModal();renderCands();showCandDetail(c.id);showToast('保存しました');
+  }catch(e){showToast('保存に失敗しました: '+e.message);console.error(e);var b2=document.getElementById('btn-save-cand');if(b2){b2.disabled=false;b2.textContent='保存';}}
 }
 function openSensForm(candId){
   var s=sensFor(candId)||{candidateId:candId};
