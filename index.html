@@ -226,6 +226,7 @@ var WORK_FIELDS=['id','candidateId','company','start','end','title','description
 var APP_FIELDS=['id','candidateId','jobId','stage','proposedAt','interviewAt','calEventId','meetLink','interviewSummary','offerAt','joinedAt','feeStatus','history','memo','updatedAt'];
 var DOC_FIELDS=['id','target','name','url','expiry','memo','updatedAt'];
 var SENS_FIELDS=['candidateId','passport','evaluation','note','updatedAt'];
+var SETTING_FIELDS=['key','value'];
 
 var SHEET_DEFS=[
   {title:'取引先',fields:CLIENT_FIELDS,headers:['ID','会社名','カナ','担当者','役職','TEL','メール','住所','ニーズ','状況','メモ','登録日','更新日']},
@@ -234,7 +235,8 @@ var SHEET_DEFS=[
   {title:'選考',fields:APP_FIELDS,headers:['ID','候補者ID','案件ID','段階','提案日','面接日時','カレンダーID','Meetリンク','面接要約','内定日','入社日','手数料','履歴','メモ','更新日']},
   {title:'書類',fields:DOC_FIELDS,headers:['ID','対象','書類名','URL','期限','メモ','更新日']},
   {title:'機微',fields:SENS_FIELDS,headers:['候補者ID','パスポート番号','面談評価','機微メモ','更新日']},
-  {title:'職歴',fields:WORK_FIELDS,headers:['ID','候補者ID','会社名','開始','終了','役職','職務内容','更新日']}
+  {title:'職歴',fields:WORK_FIELDS,headers:['ID','候補者ID','会社名','開始','終了','役職','職務内容','更新日']},
+  {title:'設定',fields:SETTING_FIELDS,headers:['キー','値']}
 ];
 var CV_ACCEPT='.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.odt,.rtf,.txt';
 var STAGES=['提案','書類選考','面接','内定','入社・成約'];
@@ -248,7 +250,7 @@ var tokenClient=null,accessToken=null;
 var currentUser={email:'',name:'',domain:'',photo:''};
 var orgConfig=null;
 var clients=[],jobs=[],cands=[],apps=[],docs=[],sens=[],works=[];
-var _sheetIds={},_pendingCv=null;
+var _sheetIds={},_pendingCv=null,sheetSettings={},dataLoadError=null;
 var setupDriveId='',setupDriveName='',setupFolderId='',setupFolderName='',setupFolderPath=[];
 var currentAppId='',currentCandId='';
 
@@ -281,9 +283,10 @@ function openSettings(){
     '<div id="role-sensitiveViewers"></div>'+
     '<div style="display:flex;gap:8px;margin-top:6px"><input id="add-sensitiveViewers" type="email" placeholder="メールアドレス" style="flex:1;font-family:inherit;font-size:.88rem;padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--paper);color:var(--ink)"><button class="btn small" onclick="addRole(\'sensitiveViewers\')">追加</button></div>'+
     '<h3 style="font-size:.9rem;margin-top:16px">🤖 Gemini APIキー <span class="hint" style="font-weight:400">CV（履歴書）の自動読み取りに使います</span></h3>'+
-    '<p class="hint" id="gemini-key-status">'+(orgConfig.geminiApiKey?'登録済み（末尾 …'+escapeHtml(String(orgConfig.geminiApiKey).slice(-4))+'）':'未登録 ─ CV取り込みを使うには登録が必要です')+'</p>'+
-    '<div style="display:flex;gap:8px;margin-top:6px"><input id="gemini-key-input" type="password" placeholder="AIza… で始まるキー" autocomplete="off" style="flex:1;font-family:inherit;font-size:.88rem;padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--paper);color:var(--ink)"><button class="btn small" onclick="saveGeminiKey()">保存</button></div>'+
-    '<p class="hint">Google AI Studio で発行したキー。設定ファイルは共有ドライブ内に保存されます（組織メンバー以外は見られません）。</p>'+
+    '<p class="hint" id="gemini-key-status">'+(getGeminiKey()?'登録済み（末尾 …'+escapeHtml(String(getGeminiKey()).slice(-4))+'）':'未登録 ─ CV取り込みを使うには登録が必要です')+'</p>'+
+    '<div style="display:flex;gap:8px;margin-top:6px"><input id="gemini-key-input" type="password" placeholder="Google AI Studio で発行したAPIキー" autocomplete="off" style="flex:1;font-family:inherit;font-size:.88rem;padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--paper);color:var(--ink)"><button class="btn small" onclick="saveGeminiKey()">保存</button></div>'+
+    '<p class="hint">Google AI Studio で発行したキー。スプレッドシートの「設定」シートと設定ファイルに保存されます（組織メンバー以外は見られません）。</p>'+
+    (dataLoadError?'<p class="hint" style="color:var(--warn,#b45309)">⚠ スプレッドシートを読み込めていません（共有ドライブの権限を確認してください）。キーの保存は設定ファイル側へ行います。</p>':'')+
     '<div class="actions"><button class="btn" onclick="closeModal()">閉じる</button></div>');
   renderRoleList('admins');renderRoleList('sensitiveViewers');
 }
@@ -318,9 +321,22 @@ async function removeRole(key,email){
 async function saveGeminiKey(){
   var v=(document.getElementById('gemini-key-input').value||'').trim();
   if(!v){showToast('キーを入力してください');return;}
-  orgConfig.geminiApiKey=v;await saveConfig();
+  var okSheet=await saveSheetSetting('geminiApiKey',v);
+  orgConfig.geminiApiKey=v;var okCfg=await saveConfig();
+  if(!okSheet&&!okCfg){showToast('Gemini APIキーを保存できませんでした（設定ファイル・シートとも書き込めません）');return;}
   var st=document.getElementById('gemini-key-status');if(st)st.textContent='登録済み（末尾 …'+v.slice(-4)+'）';
-  document.getElementById('gemini-key-input').value='';showToast('Gemini APIキーを保存しました');
+  document.getElementById('gemini-key-input').value='';showToast('Gemini APIキーを保存しました'+(okSheet?'':'（設定ファイルのみ）'));
+}
+// 「設定」シート(キー/値)へ書く。シートが読めない・書けない場合はfalse
+async function saveSheetSetting(key,value){
+  try{
+    var id=getSheetId();if(!id)return false;
+    var d=await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+id+'/values/'+encodeURIComponent('設定!A2:B5000'));
+    var rows=d.values||[];var idx=-1;for(var i=0;i<rows.length;i++)if(rows[i][0]===key)idx=i;
+    if(idx===-1)await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+id+'/values/'+encodeURIComponent('設定!A:B')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:[[key,value]]})});
+    else await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+id+'/values/'+encodeURIComponent('設定!A'+(idx+2)+':B'+(idx+2))+'?valueInputOption=RAW',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:[[key,value]]})});
+    sheetSettings[key]=value;return true;
+  }catch(e){console.error('saveSheetSetting',e);return false;}
 }
 
 var _tokenRefreshResolver=null,_pendingTokenRefresh=null;
@@ -423,7 +439,7 @@ function loadCachedConfig(){try{var raw=localStorage.getItem(CONFIG_CACHE_KEY);i
 function saveCachedConfig(){try{localStorage.setItem(CONFIG_CACHE_KEY,JSON.stringify(orgConfig));}catch(e){}}
 async function findConfig(){
   var cached=loadCachedConfig();
-  if(cached){orgConfig=cached;loadAllData().then(showMainView);refreshConfigFromDrive();return;}
+  if(cached){orgConfig=cached;loadAllDataSafe().then(showMainView);refreshConfigFromDrive();return;}
   try{
     var data=await apiFetch('https://www.googleapis.com/drive/v3/files?q='+encodeURIComponent("name='"+CONFIG_FILENAME+"' and trashed=false")+'&corpora=allDrives&includeItemsFromAllDrives=true&supportsAllDrives=true&fields=files(id)');
     var files=data.files||[];
@@ -435,7 +451,7 @@ async function findConfig(){
         var r=fetched[i];if(!r||!r.config)continue;
         if(r.config.domain===currentUser.domain){
           orgConfig=r.config;orgConfig.configFileId=r.file.id;saveCachedConfig();
-          await loadAllData();showMainView();return;
+          await loadAllDataSafe();showMainView();return;
         }
       }
     }
@@ -457,8 +473,8 @@ async function saveConfig(){
     var cfg=Object.assign({},orgConfig);delete cfg.configFileId;
     var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files/'+orgConfig.configFileId+'?uploadType=media&supportsAllDrives=true',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg,null,2)});
     if(!r.ok)throw new Error('save failed');
-    saveCachedConfig();
-  }catch(e){showToast('設定の保存に失敗しました');console.error(e);}
+    saveCachedConfig();return true;
+  }catch(e){showToast('設定の保存に失敗しました');console.error(e);return false;}
 }
 
 function showSetup(){showView('setup');document.getElementById('setup-domain').textContent=currentUser.domain;document.getElementById('setup-step2').style.display='none';loadSharedDrives();}
@@ -520,6 +536,8 @@ async function confirmSetup(){
 
 // ==================== Sheets I/O ====================
 function getSheetId(){return orgConfig?orgConfig.spreadsheetId:'';}
+// Geminiキーは「設定」シート(キー=geminiApiKey)を優先し、無ければ設定ファイル(orgConfig)を使う
+function getGeminiKey(){return (sheetSettings&&sheetSettings.geminiApiKey)||(orgConfig&&orgConfig.geminiApiKey)||'';}
 function parseRows(rows,fields){return (rows||[]).map(function(row){var o={};fields.forEach(function(f,i){o[f]=row[i]||'';});return o;}).filter(function(o){return String(o[fields[0]]||'').trim();});}
 function toRow(obj,fields){return fields.map(function(f){return obj[f]===undefined?'':String(obj[f]);});}
 function colLetter(n){var s='';while(n>0){var m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26);}return s;}
@@ -536,6 +554,13 @@ async function loadAllData(){
   docs=parseRows(vr[4]&&vr[4].values,DOC_FIELDS);
   sens=parseRows(vr[5]&&vr[5].values,SENS_FIELDS);
   works=parseRows(vr[6]&&vr[6].values,WORK_FIELDS);
+  sheetSettings={};parseRows(vr[7]&&vr[7].values,SETTING_FIELDS).forEach(function(r){sheetSettings[r.key]=r.value;});
+  dataLoadError=null;
+}
+// シートが読めなくても(権限なし等)メイン画面と⚙設定は開けるようにする
+async function loadAllDataSafe(){
+  try{await loadAllData();}
+  catch(e){dataLoadError=e;console.error('loadAllData',e);showToast(/403/.test(String(e&&e.message))?'スプレッドシートを読めません（共有ドライブの権限がありません）。⚙設定は使えます':'データの読み込みに失敗しました: '+(e&&e.message||e));}
 }
 async function appendRow(sheet,obj,fields){
   await apiFetch('https://sheets.googleapis.com/v4/spreadsheets/'+getSheetId()+'/values/'+encodeURIComponent(sheet+'!A:ZZ')+':append?valueInputOption=RAW&insertDataOption=INSERT_ROWS',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({values:[toRow(obj,fields)]})});
@@ -614,7 +639,7 @@ function loadPhotoInto(imgElId,fileId){
 // ==================== CV（履歴書）取り込み ====================
 var GEMINI_MODELS=['gemini-2.5-flash','gemini-2.0-flash'];
 async function callGemini(parts,maxTokens){
-  var key=orgConfig&&orgConfig.geminiApiKey;
+  var key=getGeminiKey();
   if(!key)throw new Error('NOKEY');
   var body={contents:[{parts:parts}],generationConfig:{temperature:0.1,maxOutputTokens:maxTokens||4096,responseMimeType:'application/json'}};
   var lastErr='';
@@ -676,7 +701,7 @@ var CV_PROMPT='あなたは人材紹介会社の登録担当です。添付の�
 'works: 職歴の配列。新しい順。各要素は {company: 会社名（原文）, start: YYYY-MM, end: YYYY-MM または "現在", title: 役職・職種, description: 職務内容を日本語1〜2文}\n'+
 'ルール: 不明な項目は空文字。推測で埋めない。原文の言語は保持し、固有名詞を翻訳しない。パスポート番号・ID番号・マイナンバー・口座番号などの番号は絶対に含めない。';
 function openCvImport(candId){
-  if(!(orgConfig&&orgConfig.geminiApiKey)){showToast(isAdmin()?'⚙設定でGemini APIキーを登録してください':'管理者にGemini APIキーの登録を依頼してください');return;}
+  if(!getGeminiKey()){showToast(isAdmin()?'⚙設定でGemini APIキーを登録してください':'管理者にGemini APIキーの登録を依頼してください');return;}
   var c=candId?byId(cands,candId):null;
   openModal('<h3>📄 CV（履歴書）から'+(c?escapeHtml(c.name)+' を更新':'候補者を登録')+'</h3>'+
     '<p class="hint">PDF・画像（スマホ撮影可）・Word をそのまま選んでください。AIが項目を読み取り、<b>保存前に確認画面</b>が出ます。読み取れなかった項目は空のまま出るので、確認して直してから保存してください。</p>'+
