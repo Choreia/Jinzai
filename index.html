@@ -257,7 +257,7 @@ var currentAppId='',currentCandId='';
 // ==================== Utility ====================
 function escapeHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function escapeAttr(s){return String(s==null?'':s).replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
-function showToast(m){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(function(){t.classList.remove('show')},3200);}
+function showToast(m,ms){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(showToast._t);showToast._t=setTimeout(function(){t.classList.remove('show')},ms||3200);}
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function nowStr(){var d=new Date(),p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
 function fmtDT(s){if(!s)return '';var d=new Date(s);if(isNaN(d))return s;var p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
@@ -664,18 +664,29 @@ async function getCvFolderId(){
   orgConfig.cvFolderId=f.id;await saveConfig();
   return f.id;
 }
+// Driveの失敗を、利用者と管理者が次に何をすればよいか分かる文にする
+async function driveErrorText(r){
+  var reason='';try{var j=await r.json();reason=(((j.error||{}).errors||[])[0]||{}).reason||(j.error||{}).status||'';}catch(e){}
+  var hint='';
+  if(/quota|limitexceeded/i.test(reason)&&!/rate/i.test(reason))hint='Driveの容量か件数の上限です';
+  else if(r.status===404)hint='保存先フォルダが見つからないか、見る権限がありません';
+  else if(r.status===403&&!/rate/i.test(reason))hint='保存先フォルダに入れる権限がありません';
+  else if(r.status===401)hint='ログインの期限切れです。ログインし直してください';
+  else if(r.status===403||r.status===429||r.status>=500)hint='Driveが混み合っています。少し待ってもう一度お試しください';
+  return (hint?hint+' ':'')+'['+r.status+(reason?' '+reason:'')+']';
+}
 async function uploadCv(file,candId){
   var folderId=await getCvFolderId();
   var meta=JSON.stringify({name:candId+'_'+file.name,parents:[folderId]});
   var fd=new FormData();fd.append('metadata',new Blob([meta],{type:'application/json'}));fd.append('file',file);
   var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',{method:'POST',body:fd});
-  if(!r.ok)throw new Error('cv upload failed');
+  if(!r.ok)throw new Error(await driveErrorText(r));
   return (await r.json()).id;
 }
 // Word・ExcelはDriveでGoogle形式に変換→書き出し→変換ファイルは削除
+// 一時ファイルは本人のマイドライブに作る（履歴書フォルダの権限に左右されず、本人が必ず削除できる）
 async function convertViaDrive(file,googleMime,exportMime){
-  var folderId=await getCvFolderId();
-  var meta=JSON.stringify({name:'_tmp_'+file.name,mimeType:googleMime,parents:[folderId]});
+  var meta=JSON.stringify({name:'_tmp_'+file.name,mimeType:googleMime});
   var fd=new FormData();fd.append('metadata',new Blob([meta],{type:'application/json'}));fd.append('file',file);
   var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',{method:'POST',body:fd});
   if(!r.ok)throw new Error('このファイルを変換できませんでした（'+r.status+'）。PDFで保存し直して選んでください');
@@ -951,7 +962,7 @@ async function saveCand(id){
   c.skills=fv('f-skills');c.memo=fv('f-memo');
   var photoInput=document.getElementById('f-photo');
   var cvInput=document.getElementById('f-cv');var cvFile=_pendingCv||(cvInput&&cvInput.files&&cvInput.files[0])||null;
-  var rows=collectWorkRows();
+  var rows=collectWorkRows();var cvErr='';
   var btn=document.getElementById('btn-save-cand');
   try{
     if(photoInput&&photoInput.files&&photoInput.files[0]){
@@ -961,13 +972,16 @@ async function saveCand(id){
     }
     if(cvFile){
       if(btn){btn.disabled=true;btn.textContent='履歴書を保存中…';}
-      c.cvId=await uploadCv(cvFile,c.id);
+      // 履歴書ファイルの保存に失敗しても、確認済みの候補者情報は失わない
+      try{c.cvId=await uploadCv(cvFile,c.id);}catch(e){cvErr=e.message;console.error('uploadCv',e);}
     }
     if(btn){btn.disabled=true;btn.textContent='保存中…';}
     await saveEntity('候補者',cands,c,CAND_FIELDS);
     await saveWorks(c.id,rows);
     _pendingCv=null;
-    closeModal();renderCands();showCandDetail(c.id);showToast('保存しました');
+    closeModal();renderCands();showCandDetail(c.id);
+    if(cvErr)showToast('候補者は保存しました。履歴書ファイルだけ保存できていません: '+cvErr+'　解決後に「編集」から付けてください',15000);
+    else showToast('保存しました');
   }catch(e){showToast('保存に失敗しました: '+e.message);console.error(e);var b2=document.getElementById('btn-save-cand');if(b2){b2.disabled=false;b2.textContent='保存';}}
 }
 function openSensForm(candId){
