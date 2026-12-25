@@ -14,7 +14,7 @@
 | データ保存 | Google Sheets API v4（初回セットアップで自動作成） |
 | 面接 | Google Calendar API（Meet自動発行・sendUpdates=all） |
 | 面接要約 | Gemini「メモを作成」のドキュメントをカレンダー添付から自動取り込み |
-| CV取り込み | Gemini API（gemini-2.5-flash）でPDF/画像/Word/Excelの履歴書から項目+職歴を抽出→確認画面→保存。原本はDrive「Choreia人財_履歴書」 |
+| CV取り込み | Gemini API（gemini-3.5-flash-lite、予備 gemini-3.6-flash）でPDF/画像/Word/Excelの履歴書から項目+職歴を抽出→確認画面→保存。原本はDrive「Choreia人財_履歴書」 |
 | ホスティング | GitHub Pages |
 
 ## シート構成（初回セットアップで自動作成）

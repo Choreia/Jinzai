@@ -637,11 +637,12 @@ function loadPhotoInto(imgElId,fileId){
 }
 
 // ==================== CV（履歴書）取り込み ====================
-var GEMINI_MODELS=['gemini-2.5-flash','gemini-2.0-flash'];
+// 先頭が主、2つ目が予備（混雑・回数上限のとき）。考える量は、返事の長さの上限を使い切らないよう最小にする
+var GEMINI_MODELS=['gemini-3.5-flash-lite','gemini-3.6-flash'];
 async function callGemini(parts,maxTokens){
   var key=getGeminiKey();
   if(!key)throw new Error('NOKEY');
-  var body={contents:[{parts:parts}],generationConfig:{temperature:0.1,maxOutputTokens:maxTokens||4096,responseMimeType:'application/json'}};
+  var body={contents:[{parts:parts}],generationConfig:{temperature:0.1,maxOutputTokens:maxTokens||4096,responseMimeType:'application/json',thinkingConfig:{thinkingLevel:'MINIMAL'}}};
   var lastErr='';
   for(var m=0;m<GEMINI_MODELS.length;m++){
     for(var retry=0;retry<2;retry++){
@@ -733,7 +734,7 @@ async function runCvImport(candId){
   var btn=document.getElementById('btn-cv-run');btn.disabled=true;btn.textContent='読み取り中…（10〜30秒）';
   try{
     var parts=await cvToParts(file);parts.unshift({text:CV_PROMPT});
-    var j=await callGemini(parts,4096);
+    var j=await callGemini(parts,8192);
     if(Array.isArray(j))j=j[0]||{};
     var ex={};['name','kana','nameEn','birth','nationality','phone','email','jobPref','locationPref','jlpt','exam','skills'].forEach(function(k){ex[k]=j[k]==null?'':String(j[k]).trim();});
     var wk=(Array.isArray(j.works)?j.works:[]).map(function(w){return {company:String(w.company||'').trim(),start:String(w.start||'').trim(),end:String(w.end||'').trim(),title:String(w.title||'').trim(),description:String(w.description||'').trim()};}).filter(function(w){return w.company||w.title;});
