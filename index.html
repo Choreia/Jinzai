@@ -238,7 +238,7 @@ var SHEET_DEFS=[
   {title:'職歴',fields:WORK_FIELDS,headers:['ID','候補者ID','会社名','開始','終了','役職','職務内容','更新日']},
   {title:'設定',fields:SETTING_FIELDS,headers:['キー','値']}
 ];
-var CV_ACCEPT='.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.odt,.rtf,.txt';
+var CV_ACCEPT='.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.xlsm,.ods';
 var STAGES=['提案','書類選考','面接','内定','入社・成約'];
 var CLIENT_STATUSES=['リード','商談中','提案準備','成約','保留','休眠'];
 var JOB_STATUSES=['募集中','提案中','充足','保留','終了'];
@@ -672,27 +672,33 @@ async function uploadCv(file,candId){
   if(!r.ok)throw new Error('cv upload failed');
   return (await r.json()).id;
 }
-// Word等はDriveでGoogleドキュメントに変換→テキスト抽出→変換ファイルは削除
-async function docToText(file){
+// Word・ExcelはDriveでGoogle形式に変換→書き出し→変換ファイルは削除
+async function convertViaDrive(file,googleMime,exportMime){
   var folderId=await getCvFolderId();
-  var meta=JSON.stringify({name:'_tmp_'+file.name,mimeType:'application/vnd.google-apps.document',parents:[folderId]});
+  var meta=JSON.stringify({name:'_tmp_'+file.name,mimeType:googleMime,parents:[folderId]});
   var fd=new FormData();fd.append('metadata',new Blob([meta],{type:'application/json'}));fd.append('file',file);
   var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',{method:'POST',body:fd});
-  if(!r.ok)throw new Error('convert failed');
+  if(!r.ok)throw new Error('このファイルを変換できませんでした（'+r.status+'）。PDFで保存し直して選んでください');
   var id=(await r.json()).id;
   try{
-    var t=await authFetch('https://www.googleapis.com/drive/v3/files/'+id+'/export?mimeType=text/plain');
-    if(!t.ok)throw new Error('export failed');
-    return await t.text();
+    var t=await authFetch('https://www.googleapis.com/drive/v3/files/'+id+'/export?mimeType='+encodeURIComponent(exportMime));
+    if(!t.ok)throw new Error('変換したファイルを読み出せませんでした（'+t.status+'）。PDFで保存し直して選んでください');
+    return await t.blob();
   }finally{authFetch('https://www.googleapis.com/drive/v3/files/'+id+'?supportsAllDrives=true',{method:'DELETE'}).catch(function(){});}
 }
+function isExcelFile(file){return /\.(xls|xlsx|xlsm|ods)$/i.test(file.name)||/ms-excel|spreadsheet/i.test(file.type||'');}
 async function cvToParts(file){
   var mt=file.type||'';
+  // Excelの履歴書は表の配置に意味があるので、全シートをPDFにして渡す
+  if(isExcelFile(file)){
+    var pdf=await convertViaDrive(file,'application/vnd.google-apps.spreadsheet','application/pdf');
+    return [{inline_data:{mime_type:'application/pdf',data:await fileToBase64(pdf)}}];
+  }
   if(/^image\//.test(mt)||mt==='application/pdf'||/\.pdf$/i.test(file.name)){
     return [{inline_data:{mime_type:mt||'application/pdf',data:await fileToBase64(file)}}];
   }
   if(mt==='text/plain'||/\.txt$/i.test(file.name))return [{text:'--- 履歴書本文 ---\n'+(await file.text())}];
-  return [{text:'--- 履歴書本文 ---\n'+(await docToText(file))}];
+  return [{text:'--- 履歴書本文 ---\n'+(await (await convertViaDrive(file,'application/vnd.google-apps.document','text/plain')).text())}];
 }
 var CV_PROMPT='あなたは人材紹介会社の登録担当です。添付の履歴書（CV）から候補者情報を抜き出し、次のキーを持つJSONオブジェクトだけを返してください。\n'+
 'name: 氏名の日本語表記（外国人名はカタカナ。日本人は漢字）\nkana: カナ\nnameEn: 氏名の原文（パスポート表記・ローマ字。原文をそのまま）\nbirth: 生年月 YYYY-MM\nnationality: 国籍\nphone: 電話\nemail: メール\n'+
@@ -704,7 +710,7 @@ function openCvImport(candId){
   if(!getGeminiKey()){showToast(isAdmin()?'⚙設定でGemini APIキーを登録してください':'管理者にGemini APIキーの登録を依頼してください');return;}
   var c=candId?byId(cands,candId):null;
   openModal('<h3>📄 CV（履歴書）から'+(c?escapeHtml(c.name)+' を更新':'候補者を登録')+'</h3>'+
-    '<p class="hint">PDF・画像（スマホ撮影可）・Word をそのまま選んでください。AIが項目を読み取り、<b>保存前に確認画面</b>が出ます。読み取れなかった項目は空のまま出るので、確認して直してから保存してください。</p>'+
+    '<p class="hint">PDF・画像（スマホ撮影可）・Word・Excel をそのまま選んでください。AIが項目を読み取り、<b>保存前に確認画面</b>が出ます。読み取れなかった項目は空のまま出るので、確認して直してから保存してください。</p>'+
     '<div class="fgrid"><label class="f full" style="grid-column:1/-1">CVファイル<input id="f-cvfile" type="file" accept="'+CV_ACCEPT+'"></label></div>'+
     (c?'<p class="hint">既存の候補者は、空いている項目だけ埋まります。職歴は追加されます。</p>':'')+
     '<div class="actions"><button class="btn ghost" onclick="closeModal()">キャンセル</button><button class="btn" id="btn-cv-run" onclick="runCvImport(\''+(candId||'')+'\')">読み取る</button></div>');
