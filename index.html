@@ -238,7 +238,7 @@ var SHEET_DEFS=[
   {title:'職歴',fields:WORK_FIELDS,headers:['ID','候補者ID','会社名','開始','終了','役職','職務内容','更新日']},
   {title:'設定',fields:SETTING_FIELDS,headers:['キー','値']}
 ];
-var CV_ACCEPT='.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.odt,.rtf,.txt';
+var CV_ACCEPT='.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.xlsm,.ods';
 var STAGES=['提案','書類選考','面接','内定','入社・成約'];
 var CLIENT_STATUSES=['リード','商談中','提案準備','成約','保留','休眠'];
 var JOB_STATUSES=['募集中','提案中','充足','保留','終了'];
@@ -257,7 +257,7 @@ var currentAppId='',currentCandId='';
 // ==================== Utility ====================
 function escapeHtml(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function escapeAttr(s){return String(s==null?'':s).replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
-function showToast(m){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');setTimeout(function(){t.classList.remove('show')},3200);}
+function showToast(m,ms){var t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(showToast._t);showToast._t=setTimeout(function(){t.classList.remove('show')},ms||3200);}
 function todayStr(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
 function nowStr(){var d=new Date(),p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
 function fmtDT(s){if(!s)return '';var d=new Date(s);if(isNaN(d))return s;var p=function(n){return String(n).padStart(2,'0')};return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
@@ -664,35 +664,52 @@ async function getCvFolderId(){
   orgConfig.cvFolderId=f.id;await saveConfig();
   return f.id;
 }
+// Driveの失敗を、利用者と管理者が次に何をすればよいか分かる文にする
+async function driveErrorText(r){
+  var reason='';try{var j=await r.json();reason=(((j.error||{}).errors||[])[0]||{}).reason||(j.error||{}).status||'';}catch(e){}
+  var hint='';
+  if(/quota|limitexceeded/i.test(reason)&&!/rate/i.test(reason))hint='Driveの容量か件数の上限です';
+  else if(r.status===404)hint='保存先フォルダが見つからないか、見る権限がありません';
+  else if(r.status===403&&!/rate/i.test(reason))hint='保存先フォルダに入れる権限がありません';
+  else if(r.status===401)hint='ログインの期限切れです。ログインし直してください';
+  else if(r.status===403||r.status===429||r.status>=500)hint='Driveが混み合っています。少し待ってもう一度お試しください';
+  return (hint?hint+' ':'')+'['+r.status+(reason?' '+reason:'')+']';
+}
 async function uploadCv(file,candId){
   var folderId=await getCvFolderId();
   var meta=JSON.stringify({name:candId+'_'+file.name,parents:[folderId]});
   var fd=new FormData();fd.append('metadata',new Blob([meta],{type:'application/json'}));fd.append('file',file);
   var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',{method:'POST',body:fd});
-  if(!r.ok)throw new Error('cv upload failed');
+  if(!r.ok)throw new Error(await driveErrorText(r));
   return (await r.json()).id;
 }
-// Word等はDriveでGoogleドキュメントに変換→テキスト抽出→変換ファイルは削除
-async function docToText(file){
-  var folderId=await getCvFolderId();
-  var meta=JSON.stringify({name:'_tmp_'+file.name,mimeType:'application/vnd.google-apps.document',parents:[folderId]});
+// Word・ExcelはDriveでGoogle形式に変換→書き出し→変換ファイルは削除
+// 一時ファイルは本人のマイドライブに作る（履歴書フォルダの権限に左右されず、本人が必ず削除できる）
+async function convertViaDrive(file,googleMime,exportMime){
+  var meta=JSON.stringify({name:'_tmp_'+file.name,mimeType:googleMime});
   var fd=new FormData();fd.append('metadata',new Blob([meta],{type:'application/json'}));fd.append('file',file);
   var r=await authFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true',{method:'POST',body:fd});
-  if(!r.ok)throw new Error('convert failed');
+  if(!r.ok)throw new Error('このファイルを変換できませんでした（'+r.status+'）。PDFで保存し直して選んでください');
   var id=(await r.json()).id;
   try{
-    var t=await authFetch('https://www.googleapis.com/drive/v3/files/'+id+'/export?mimeType=text/plain');
-    if(!t.ok)throw new Error('export failed');
-    return await t.text();
+    var t=await authFetch('https://www.googleapis.com/drive/v3/files/'+id+'/export?mimeType='+encodeURIComponent(exportMime));
+    if(!t.ok)throw new Error('変換したファイルを読み出せませんでした（'+t.status+'）。PDFで保存し直して選んでください');
+    return await t.blob();
   }finally{authFetch('https://www.googleapis.com/drive/v3/files/'+id+'?supportsAllDrives=true',{method:'DELETE'}).catch(function(){});}
 }
+function isExcelFile(file){return /\.(xls|xlsx|xlsm|ods)$/i.test(file.name)||/ms-excel|spreadsheet/i.test(file.type||'');}
 async function cvToParts(file){
   var mt=file.type||'';
+  // Excelの履歴書は表の配置に意味があるので、全シートをPDFにして渡す
+  if(isExcelFile(file)){
+    var pdf=await convertViaDrive(file,'application/vnd.google-apps.spreadsheet','application/pdf');
+    return [{inline_data:{mime_type:'application/pdf',data:await fileToBase64(pdf)}}];
+  }
   if(/^image\//.test(mt)||mt==='application/pdf'||/\.pdf$/i.test(file.name)){
     return [{inline_data:{mime_type:mt||'application/pdf',data:await fileToBase64(file)}}];
   }
   if(mt==='text/plain'||/\.txt$/i.test(file.name))return [{text:'--- 履歴書本文 ---\n'+(await file.text())}];
-  return [{text:'--- 履歴書本文 ---\n'+(await docToText(file))}];
+  return [{text:'--- 履歴書本文 ---\n'+(await (await convertViaDrive(file,'application/vnd.google-apps.document','text/plain')).text())}];
 }
 var CV_PROMPT='あなたは人材紹介会社の登録担当です。添付の履歴書（CV）から候補者情報を抜き出し、次のキーを持つJSONオブジェクトだけを返してください。\n'+
 'name: 氏名の日本語表記（外国人名はカタカナ。日本人は漢字）\nkana: カナ\nnameEn: 氏名の原文（パスポート表記・ローマ字。原文をそのまま）\nbirth: 生年月 YYYY-MM\nnationality: 国籍\nphone: 電話\nemail: メール\n'+
@@ -704,7 +721,7 @@ function openCvImport(candId){
   if(!getGeminiKey()){showToast(isAdmin()?'⚙設定でGemini APIキーを登録してください':'管理者にGemini APIキーの登録を依頼してください');return;}
   var c=candId?byId(cands,candId):null;
   openModal('<h3>📄 CV（履歴書）から'+(c?escapeHtml(c.name)+' を更新':'候補者を登録')+'</h3>'+
-    '<p class="hint">PDF・画像（スマホ撮影可）・Word をそのまま選んでください。AIが項目を読み取り、<b>保存前に確認画面</b>が出ます。読み取れなかった項目は空のまま出るので、確認して直してから保存してください。</p>'+
+    '<p class="hint">PDF・画像（スマホ撮影可）・Word・Excel をそのまま選んでください。AIが項目を読み取り、<b>保存前に確認画面</b>が出ます。読み取れなかった項目は空のまま出るので、確認して直してから保存してください。</p>'+
     '<div class="fgrid"><label class="f full" style="grid-column:1/-1">CVファイル<input id="f-cvfile" type="file" accept="'+CV_ACCEPT+'"></label></div>'+
     (c?'<p class="hint">既存の候補者は、空いている項目だけ埋まります。職歴は追加されます。</p>':'')+
     '<div class="actions"><button class="btn ghost" onclick="closeModal()">キャンセル</button><button class="btn" id="btn-cv-run" onclick="runCvImport(\''+(candId||'')+'\')">読み取る</button></div>');
@@ -945,7 +962,7 @@ async function saveCand(id){
   c.skills=fv('f-skills');c.memo=fv('f-memo');
   var photoInput=document.getElementById('f-photo');
   var cvInput=document.getElementById('f-cv');var cvFile=_pendingCv||(cvInput&&cvInput.files&&cvInput.files[0])||null;
-  var rows=collectWorkRows();
+  var rows=collectWorkRows();var cvErr='';
   var btn=document.getElementById('btn-save-cand');
   try{
     if(photoInput&&photoInput.files&&photoInput.files[0]){
@@ -955,13 +972,16 @@ async function saveCand(id){
     }
     if(cvFile){
       if(btn){btn.disabled=true;btn.textContent='履歴書を保存中…';}
-      c.cvId=await uploadCv(cvFile,c.id);
+      // 履歴書ファイルの保存に失敗しても、確認済みの候補者情報は失わない
+      try{c.cvId=await uploadCv(cvFile,c.id);}catch(e){cvErr=e.message;console.error('uploadCv',e);}
     }
     if(btn){btn.disabled=true;btn.textContent='保存中…';}
     await saveEntity('候補者',cands,c,CAND_FIELDS);
     await saveWorks(c.id,rows);
     _pendingCv=null;
-    closeModal();renderCands();showCandDetail(c.id);showToast('保存しました');
+    closeModal();renderCands();showCandDetail(c.id);
+    if(cvErr)showToast('候補者は保存しました。履歴書ファイルだけ保存できていません: '+cvErr+'　解決後に「編集」から付けてください',15000);
+    else showToast('保存しました');
   }catch(e){showToast('保存に失敗しました: '+e.message);console.error(e);var b2=document.getElementById('btn-save-cand');if(b2){b2.disabled=false;b2.textContent='保存';}}
 }
 function openSensForm(candId){

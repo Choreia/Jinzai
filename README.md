@@ -14,7 +14,7 @@
 | データ保存 | Google Sheets API v4（初回セットアップで自動作成） |
 | 面接 | Google Calendar API（Meet自動発行・sendUpdates=all） |
 | 面接要約 | Gemini「メモを作成」のドキュメントをカレンダー添付から自動取り込み |
-| CV取り込み | Gemini API（gemini-2.5-flash）でPDF/画像/Wordの履歴書から項目+職歴を抽出→確認画面→保存。原本はDrive「Choreia人財_履歴書」 |
+| CV取り込み | Gemini API（gemini-2.5-flash）でPDF/画像/Word/Excelの履歴書から項目+職歴を抽出→確認画面→保存。原本はDrive「Choreia人財_履歴書」 |
 | ホスティング | GitHub Pages |
 
 ## シート構成（初回セットアップで自動作成）
@@ -32,4 +32,4 @@ ID体系: CL- / JOB- / CAN- / APP- / DOC- / WK-(職歴)（「人材ビジネス�
 `choreia-jinzai-config.json`（選択した共有ドライブフォルダに保存）: domain / admins / sensitiveViewers / spreadsheetId / geminiApiKey（⚙設定で管理者が登録。CV取り込みに必須）/ photoFolderId / cvFolderId
 
 ## CV（履歴書）取り込み
-候補者タブ「📄 CVから登録」/ 詳細「📄 CVで更新」。PDF・画像はGeminiへ直接、Word等はDriveでGoogleドキュメントに変換→text/plainエクスポート→変換ファイル削除。抽出JSON=name/kana/nameEn/birth/nationality/phone/email/jobPref/locationPref/jlpt/exam/skills/works[]。プロンプトでパスポート番号等の番号は除外。保存前に必ず確認画面を経由する。職歴は「職歴」シートに会社ごと1行（WK-ID）、削除はdeleteDimension。
+候補者タブ「📄 CVから登録」/ 詳細「📄 CVで更新」。PDF・画像はGeminiへ直接、Word等はDriveでGoogleドキュメントに変換→text/plainエクスポート→変換ファイル削除。ExcelはGoogleスプレッドシートに変換→PDFエクスポート（全シート）→Geminiへ→変換ファイル削除。抽出JSON=name/kana/nameEn/birth/nationality/phone/email/jobPref/locationPref/jlpt/exam/skills/works[]。プロンプトでパスポート番号等の番号は除外。保存前に必ず確認画面を経由する。職歴は「職歴」シートに会社ごと1行（WK-ID）、削除はdeleteDimension。
