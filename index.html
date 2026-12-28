@@ -209,7 +209,6 @@ label.f textarea{min-height:64px;resize:vertical}
 <div class="modal-bg" id="modal-bg" onclick="if(event.target===this)closeModal()"><div class="modal" id="modal"></div></div>
 <div class="toast" id="toast"></div>
 
-<script src="https://accounts.google.com/gsi/client" async defer onload="initGIS()"></script>
 <script>
 // ==================== Config ====================
 var CLIENT_ID='595564106580-hsrunbvfacmr23d2jopl462taqilip75.apps.googleusercontent.com';
@@ -1208,5 +1207,7 @@ async function saveDoc(id){
   catch(e){showToast('保存に失敗しました');console.error(e);}
 }
 </script>
+<!-- 本体の script より後に置く（先に読み終わると initGIS が未定義で「準備中」のまま止まる） -->
+<script src="https://accounts.google.com/gsi/client" async defer onload="initGIS()"></script>
 </body>
 </html>
